@@ -165,9 +165,9 @@ static void spawnDrip(Drip &d, uint8_t paletteIndex) {
   uint8_t shape = random8(NUM_SHAPES);
   uint16_t start = 0;
   for (uint8_t s = 0; s < shape; s++) {
-    start += (uint16_t)SHAPES[s].leftCount + SHAPES[s].topCount + SHAPES[s].rightCount;
+    start += (uint16_t)shapeAt(s).leftCount + shapeAt(s).topCount + shapeAt(s).rightCount;
   }
-  const ShapeGeometry &g = SHAPES[shape];
+  ShapeGeometry g = shapeAt(shape);
   if (random8(2)) {
     d.ledIndex = start + g.leftCount - 1; // top of the left side
     d.direction = -1;

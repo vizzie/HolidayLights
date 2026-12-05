@@ -4,7 +4,7 @@
 struct CurrentDate {
   uint8_t month; // 1-12
   uint8_t day;   // 1-31
-  bool valid;    // false until a read passes the sane-year check
+  bool valid;    // false until a read passes the sane-date check
   uint16_t year; // full year, e.g. 2026
 };
 
@@ -17,5 +17,5 @@ void currentDateBegin();
 // refreshIntervalMs -- shelling out to a Linux process is slow and
 // shouldn't happen every frame. Safe to call from every loop() iteration.
 // Returns true and updates `out` only when a fresh, valid read happens.
-// A read with an implausibly old year (clock not yet NTP-synced) is invalid.
+// A read with an date before the firmware build day (clock not yet NTP-synced) is invalid.
 bool currentDateUpdate(CurrentDate &out, uint32_t refreshIntervalMs = 3600000UL);

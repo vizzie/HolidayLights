@@ -12,7 +12,9 @@
 #include <cstdint>
 #include <cstdlib>
 
+#ifndef PROGMEM
 #define PROGMEM
+#endif
 
 struct CRGB {
   uint8_t r, g, b;

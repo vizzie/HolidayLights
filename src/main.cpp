@@ -46,17 +46,20 @@ const uint16_t DATE_RETRY_MS = 5000;
 CRGB leds[NUM_LEDS];
 
 CurrentDate today = {0, 0, false, 0};
-const Season *activeSeason = nullptr;
+Season activeSeason; // RAM copy of the active season (tables live in flash)
 const TProgmemRGBPalette16 *currentPalette = &DefaultPalette;
 EffectId currentEffect = EFFECT_CHASE;
 uint8_t effectIndex = 0;
 uint32_t effectCycleStartMs = 0;
 
 void applySeasonForToday() {
-  activeSeason = &getActiveSeason(today.month, today.day);
-  currentPalette = activeSeason->palette;
+  // A rejected (stale) read can still sit in `today` for debugging, so only
+  // trust the month/day once the date is valid.
+  getSeason(activeSeasonIndex(today.valid ? today.month : 0, today.day),
+            activeSeason);
+  currentPalette = activeSeason.palette;
   effectIndex = 0;
-  currentEffect = activeSeason->effects[0];
+  currentEffect = seasonEffect(activeSeason, 0);
   effectCycleStartMs = millis();
 }
 
@@ -66,11 +69,14 @@ void applySeasonForToday() {
 // Yun password when prompted). Each put is a blocking Bridge round trip, so
 // this is only called on changes, never per frame.
 void publishStatus() {
-  char date[8];
-  snprintf(date, sizeof(date), "%02u-%02u", today.month, today.day);
+  char date[12];
+  snprintf(date, sizeof(date), "%04u-%02u-%02u", today.year, today.month,
+           today.day);
   Bridge.put("date", date);
   Bridge.put("date_valid", today.valid ? "yes" : "no");
-  Bridge.put("season", activeSeason->name);
+  char name[16];
+  seasonName(activeSeason, name, sizeof(name));
+  Bridge.put("season", name);
   // Stack buffers, not String: with RAM this tight, a failed heap
   // allocation silently yields an empty String.
   char num[12];
@@ -120,9 +126,25 @@ void setup() {
 }
 
 void loop() {
+#ifndef FAKE_DATE_MONTH
+  // Re-read every minute until the clock reads a sane date, then hourly, so
+  // a date that was stale at boot (or a day rollover) gets corrected without
+  // a reset.
+  uint8_t prevMonth = today.month, prevDay = today.day;
+  uint16_t prevYear = today.year;
+  bool ok = currentDateUpdate(today, today.valid ? 3600000UL : 60000UL);
+  if (today.month != prevMonth || today.day != prevDay ||
+      today.year != prevYear) {
+    if (ok) {
+      applySeasonForToday();
+    }
+    publishStatus();
+  }
+#endif
+
   if (millis() - effectCycleStartMs >= EFFECT_CYCLE_MS) {
-    effectIndex = (effectIndex + 1) % activeSeason->numEffects;
-    currentEffect = activeSeason->effects[effectIndex];
+    effectIndex = (effectIndex + 1) % activeSeason.numEffects;
+    currentEffect = seasonEffect(activeSeason, effectIndex);
     effectCycleStartMs = millis();
 #ifndef FAKE_DATE_MONTH
     publishStatus();
