@@ -53,7 +53,10 @@ uint8_t effectIndex = 0;
 uint32_t effectCycleStartMs = 0;
 
 void applySeasonForToday() {
-  activeSeason = &getActiveSeason(today.month, today.day);
+  // A rejected (stale) read can still sit in `today` for debugging, so only
+  // trust the month/day once the date is valid.
+  activeSeason = today.valid ? &getActiveSeason(today.month, today.day)
+                             : &getActiveSeason(0, 0);
   currentPalette = activeSeason->palette;
   effectIndex = 0;
   currentEffect = activeSeason->effects[0];
@@ -66,8 +69,9 @@ void applySeasonForToday() {
 // Yun password when prompted). Each put is a blocking Bridge round trip, so
 // this is only called on changes, never per frame.
 void publishStatus() {
-  char date[8];
-  snprintf(date, sizeof(date), "%02u-%02u", today.month, today.day);
+  char date[12];
+  snprintf(date, sizeof(date), "%04u-%02u-%02u", today.year, today.month,
+           today.day);
   Bridge.put("date", date);
   Bridge.put("date_valid", today.valid ? "yes" : "no");
   Bridge.put("season", activeSeason->name);
@@ -120,6 +124,22 @@ void setup() {
 }
 
 void loop() {
+#ifndef FAKE_DATE_MONTH
+  // Re-read every minute until the clock reads a sane date, then hourly, so
+  // a date that was stale at boot (or a day rollover) gets corrected without
+  // a reset.
+  uint8_t prevMonth = today.month, prevDay = today.day;
+  uint16_t prevYear = today.year;
+  bool ok = currentDateUpdate(today, today.valid ? 3600000UL : 60000UL);
+  if (today.month != prevMonth || today.day != prevDay ||
+      today.year != prevYear) {
+    if (ok) {
+      applySeasonForToday();
+    }
+    publishStatus();
+  }
+#endif
+
   if (millis() - effectCycleStartMs >= EFFECT_CYCLE_MS) {
     effectIndex = (effectIndex + 1) % activeSeason->numEffects;
     currentEffect = activeSeason->effects[effectIndex];

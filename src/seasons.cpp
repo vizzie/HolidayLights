@@ -100,12 +100,15 @@ bool dateInRange(uint8_t month, uint8_t day, const DateRange &r) {
 }
 
 const Season &getActiveSeason(uint8_t month, uint8_t day) {
+  if (month == 0) {
+    return DefaultSeason; // no real date yet; a wrapping range would match 0
+  }
   for (uint8_t i = 0; i < NUM_SEASONS; i++) {
     if (dateInRange(month, day, SEASONS[i].range)) {
       return SEASONS[i];
     }
   }
-  return DefaultSeason; // also covers month == 0, i.e. before the real date arrives
+  return DefaultSeason;
 }
 
 uint8_t seasonCount() {
