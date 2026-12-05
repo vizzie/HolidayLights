@@ -22,38 +22,32 @@ CRGB leds[NUM_LEDS];
 static uint8_t simMonth = 9;
 static uint8_t simDay = 15;
 
-static const Season *activeSeason = nullptr;
+static Season activeSeason;
 static const TProgmemRGBPalette16 *currentPalette = &DefaultPalette;
 static EffectId currentEffect = EFFECT_CHASE;
 static uint8_t effectIndex = 0;
 static uint8_t seasonIndex = 0;
 
-static void setSeason(const Season *season) {
-  activeSeason = season;
-  currentPalette = season->palette;
+static void setSeason(uint8_t index) {
+  seasonIndex = index;
+  getSeason(index, activeSeason);
+  currentPalette = activeSeason.palette;
   effectIndex = 0;
-  currentEffect = season->effects[0];
+  currentEffect = seasonEffect(activeSeason, 0);
 }
 
 static void applySeasonForToday() {
-  const Season *today = &getActiveSeason(simMonth, simDay);
-  for (uint8_t i = 0; i < seasonCount(); i++) {
-    if (&seasonAt(i) == today) {
-      seasonIndex = i;
-    }
-  }
-  setSeason(today);
+  setSeason(activeSeasonIndex(simMonth, simDay));
 }
 
 // direction is +1 or -1; wraps around either end.
 static void stepEffect(int8_t direction) {
-  effectIndex = (effectIndex + direction + activeSeason->numEffects) % activeSeason->numEffects;
-  currentEffect = activeSeason->effects[effectIndex];
+  effectIndex = (effectIndex + direction + activeSeason.numEffects) % activeSeason.numEffects;
+  currentEffect = seasonEffect(activeSeason, effectIndex);
 }
 
 static void stepSeason(int8_t direction) {
-  seasonIndex = (seasonIndex + direction + seasonCount()) % seasonCount();
-  setSeason(&seasonAt(seasonIndex));
+  setSeason((seasonIndex + direction + seasonCount()) % seasonCount());
 }
 
 static const char *effectName(EffectId effect) {
@@ -144,7 +138,7 @@ int main() {
     // shapes read as actual openings rather than just floating LED dots.
     SDL_SetRenderDrawColor(renderer, 30, 30, 30, 255);
     for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-      const ShapeGeometry &shape = SHAPES[s];
+      ShapeGeometry shape = shapeAt(s);
       SDL_Rect shapeRect;
       shapeRect.x = MARGIN + shape.xOffset * DOT_SIZE;
       shapeRect.y = MARGIN + (maxHeight - (shape.yOffset + shape.leftCount)) * DOT_SIZE;

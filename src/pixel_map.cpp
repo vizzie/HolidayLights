@@ -1,8 +1,22 @@
 #include "pixel_map.h"
 
+// xOffset = previous shape's xOffset + its topCount (width) + 30-LED gap.
+// yOffset: windows sit 11 LEDs above the floor; the door goes to the floor.
+static const ShapeGeometry SHAPES[NUM_SHAPES] PROGMEM = {
+    {47, 26, 47, 0, 11},    // window 1
+    {48, 25, 47, 56, 11},   // window 2: 0 + 26 + 30
+    {61, 29, 60, 111, 0},   // door: 56 + 25 + 30
+};
+
+ShapeGeometry shapeAt(uint8_t index) {
+  ShapeGeometry g;
+  memcpy_P(&g, &SHAPES[index], sizeof(g));
+  return g;
+}
+
 Point ledIndexToXY(uint16_t i) {
   for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-    const ShapeGeometry &g = SHAPES[s];
+    ShapeGeometry g = shapeAt(s);
     uint16_t segTotal = (uint16_t)g.leftCount + g.topCount + g.rightCount;
     if (i < segTotal) {
       if (i < g.leftCount) {
@@ -33,7 +47,7 @@ Point ledIndexToXY(uint16_t i) {
 Point ledIndexToCompressedXY(uint16_t i) {
   int16_t compressedXOffset = 0;
   for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-    const ShapeGeometry &g = SHAPES[s];
+    ShapeGeometry g = shapeAt(s);
     uint16_t segTotal = (uint16_t)g.leftCount + g.topCount + g.rightCount;
     if (i < segTotal) {
       if (i < g.leftCount) {
@@ -56,7 +70,7 @@ Point ledIndexToCompressedXY(uint16_t i) {
 int16_t mappedCompressedWidth() {
   int16_t total = 0;
   for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-    total += SHAPES[s].topCount;
+    total += shapeAt(s).topCount;
   }
   return total;
 }
@@ -64,7 +78,7 @@ int16_t mappedCompressedWidth() {
 uint16_t totalMappedLeds() {
   uint16_t total = 0;
   for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-    total += SHAPES[s].leftCount + SHAPES[s].topCount + SHAPES[s].rightCount;
+    total += shapeAt(s).leftCount + shapeAt(s).topCount + shapeAt(s).rightCount;
   }
   return total;
 }
@@ -72,7 +86,7 @@ uint16_t totalMappedLeds() {
 int16_t mappedWidth() {
   int16_t maxX = 0;
   for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-    int16_t right = SHAPES[s].xOffset + SHAPES[s].topCount;
+    int16_t right = shapeAt(s).xOffset + shapeAt(s).topCount;
     if (right > maxX) maxX = right;
   }
   return maxX;
@@ -81,7 +95,7 @@ int16_t mappedWidth() {
 int16_t mappedHeight() {
   int16_t maxY = 0;
   for (uint8_t s = 0; s < NUM_SHAPES; s++) {
-    int16_t top = SHAPES[s].yOffset + SHAPES[s].leftCount;
+    int16_t top = shapeAt(s).yOffset + shapeAt(s).leftCount;
     if (top > maxY) maxY = top;
   }
   return maxY;

@@ -60,34 +60,45 @@ const TProgmemRGBPalette16 DefaultPalette PROGMEM = {
 
 // Each season cycles through its own list of effects, one at a time --
 // add/remove/reorder freely, order doesn't matter beyond that.
-static const EffectId NewYearEffects[] = {EFFECT_SPARKLE, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT};
-static const EffectId ValentinesEffects[] = {EFFECT_SPARKLE, EFFECT_GRADIENT};
-static const EffectId StPatricksEffects[] = {EFFECT_CHASE, EFFECT_STRIPES};
-static const EffectId SpringEffects[] = {EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
-static const EffectId IndependenceEffects[] = {EFFECT_CHASE, EFFECT_SPARKLE, EFFECT_STRIPES, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
-static const EffectId HalloweenEffects[] = {EFFECT_STORM, EFFECT_HEARTBEAT, EFFECT_GHOST};
-static const EffectId ThanksgivingEffects[] = {EFFECT_CHASE, EFFECT_GRADIENT};
-static const EffectId ChristmasEffects[] = {EFFECT_SPARKLE, EFFECT_CHASE, EFFECT_VERTICAL_WIPE, EFFECT_STRIPES};
-static const EffectId DefaultEffects[] = {EFFECT_CHASE, EFFECT_SPARKLE, EFFECT_STRIPES, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
+static const EffectId NewYearEffects[] PROGMEM = {EFFECT_SPARKLE, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT};
+static const EffectId ValentinesEffects[] PROGMEM = {EFFECT_SPARKLE, EFFECT_GRADIENT};
+static const EffectId StPatricksEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_STRIPES};
+static const EffectId SpringEffects[] PROGMEM = {EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
+static const EffectId IndependenceEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_SPARKLE, EFFECT_STRIPES, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
+static const EffectId HalloweenEffects[] PROGMEM = {EFFECT_STORM, EFFECT_HEARTBEAT, EFFECT_GHOST};
+static const EffectId ThanksgivingEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_GRADIENT};
+static const EffectId ChristmasEffects[] PROGMEM = {EFFECT_SPARKLE, EFFECT_CHASE, EFFECT_VERTICAL_WIPE, EFFECT_STRIPES};
+static const EffectId DefaultEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_SPARKLE, EFFECT_STRIPES, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
 
 #define EFFECT_COUNT(arr) (sizeof(arr) / sizeof((arr)[0]))
+
+// Names live in flash too; read them with seasonName().
+static const char NewYearName[] PROGMEM = "New Year";
+static const char ValentinesName[] PROGMEM = "Valentine's";
+static const char StPatricksName[] PROGMEM = "St. Patrick's";
+static const char SpringName[] PROGMEM = "Spring";
+static const char IndependenceName[] PROGMEM = "Independence";
+static const char HalloweenName[] PROGMEM = "Halloween";
+static const char ThanksgivingName[] PROGMEM = "Thanksgiving";
+static const char ChristmasName[] PROGMEM = "Christmas";
+static const char DefaultName[] PROGMEM = "Default";
 
 // Add more holidays/seasons here as needed -- each is just a date range, a
 // palette, and which effects to cycle through. Kept in calendar order for
 // readability; matching only depends on ranges not overlapping.
-static const Season SEASONS[] = {
-    {{12, 31, 1, 2},  &NewYearPalette,         NewYearEffects,       EFFECT_COUNT(NewYearEffects), "New Year"},
-    {{2, 10, 2, 14},  &ValentinesPalette,      ValentinesEffects,    EFFECT_COUNT(ValentinesEffects), "Valentine's"},
-    {{3, 15, 3, 17},  &StPatricksPalette,      StPatricksEffects,    EFFECT_COUNT(StPatricksEffects), "St. Patrick's"},
-    {{3, 20, 4, 20},  &SpringPalette,          SpringEffects,        EFFECT_COUNT(SpringEffects), "Spring"},
-    {{6, 28, 7, 5},   &IndependenceDayPalette, IndependenceEffects,  EFFECT_COUNT(IndependenceEffects)},
-    {{10, 1, 10, 31}, &HalloweenPalette,       HalloweenEffects,     EFFECT_COUNT(HalloweenEffects), "Halloween"},
-    {{11, 1, 11, 30}, &ThanksgivingPalette,    ThanksgivingEffects,  EFFECT_COUNT(ThanksgivingEffects), "Thanksgiving"},
-    {{12, 1, 12, 30}, &ChristmasPalette,       ChristmasEffects,     EFFECT_COUNT(ChristmasEffects), "Christmas"},
+static const Season SEASONS[] PROGMEM = {
+    {{12, 31, 1, 2},  &NewYearPalette,         NewYearEffects,       EFFECT_COUNT(NewYearEffects), NewYearName},
+    {{2, 10, 2, 14},  &ValentinesPalette,      ValentinesEffects,    EFFECT_COUNT(ValentinesEffects), ValentinesName},
+    {{3, 15, 3, 17},  &StPatricksPalette,      StPatricksEffects,    EFFECT_COUNT(StPatricksEffects), StPatricksName},
+    {{3, 20, 4, 20},  &SpringPalette,          SpringEffects,        EFFECT_COUNT(SpringEffects), SpringName},
+    {{6, 28, 7, 5},   &IndependenceDayPalette, IndependenceEffects,  EFFECT_COUNT(IndependenceEffects), IndependenceName},
+    {{10, 1, 10, 31}, &HalloweenPalette,       HalloweenEffects,     EFFECT_COUNT(HalloweenEffects), HalloweenName},
+    {{11, 1, 11, 30}, &ThanksgivingPalette,    ThanksgivingEffects,  EFFECT_COUNT(ThanksgivingEffects), ThanksgivingName},
+    {{12, 1, 12, 30}, &ChristmasPalette,       ChristmasEffects,     EFFECT_COUNT(ChristmasEffects), ChristmasName},
 };
 static const uint8_t NUM_SEASONS = sizeof(SEASONS) / sizeof(SEASONS[0]);
 
-static const Season DefaultSeason = {{0, 0, 0, 0}, &DefaultPalette, DefaultEffects, EFFECT_COUNT(DefaultEffects), "Default"};
+static const Season DefaultSeason PROGMEM = {{0, 0, 0, 0}, &DefaultPalette, DefaultEffects, EFFECT_COUNT(DefaultEffects), DefaultName};
 
 bool dateInRange(uint8_t month, uint8_t day, const DateRange &r) {
   uint16_t md = (uint16_t)month * 100 + day;
@@ -99,22 +110,38 @@ bool dateInRange(uint8_t month, uint8_t day, const DateRange &r) {
   return md >= start || md <= end; // range wraps the new year
 }
 
-const Season &getActiveSeason(uint8_t month, uint8_t day) {
+uint8_t activeSeasonIndex(uint8_t month, uint8_t day) {
   if (month == 0) {
-    return DefaultSeason; // no real date yet; a wrapping range would match 0
+    return NUM_SEASONS; // no real date yet; a wrapping range would match 0
   }
   for (uint8_t i = 0; i < NUM_SEASONS; i++) {
-    if (dateInRange(month, day, SEASONS[i].range)) {
-      return SEASONS[i];
+    DateRange range;
+    memcpy_P(&range, &SEASONS[i].range, sizeof(range));
+    if (dateInRange(month, day, range)) {
+      return i;
     }
   }
-  return DefaultSeason;
+  return NUM_SEASONS;
 }
 
 uint8_t seasonCount() {
   return NUM_SEASONS + 1; // + the default season
 }
 
-const Season &seasonAt(uint8_t index) {
-  return index < NUM_SEASONS ? SEASONS[index] : DefaultSeason;
+void getSeason(uint8_t index, Season &out) {
+  memcpy_P(&out, index < NUM_SEASONS ? &SEASONS[index] : &DefaultSeason,
+           sizeof(Season));
+}
+
+EffectId seasonEffect(const Season &season, uint8_t i) {
+  return (EffectId)pgm_read_byte(season.effects + i);
+}
+
+void seasonName(const Season &season, char *buf, uint8_t size) {
+  if (season.name == nullptr) {
+    buf[0] = '\0';
+    return;
+  }
+  strncpy_P(buf, season.name, size - 1);
+  buf[size - 1] = '\0';
 }

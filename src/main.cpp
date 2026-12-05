@@ -46,7 +46,7 @@ const uint16_t DATE_RETRY_MS = 5000;
 CRGB leds[NUM_LEDS];
 
 CurrentDate today = {0, 0, false, 0};
-const Season *activeSeason = nullptr;
+Season activeSeason; // RAM copy of the active season (tables live in flash)
 const TProgmemRGBPalette16 *currentPalette = &DefaultPalette;
 EffectId currentEffect = EFFECT_CHASE;
 uint8_t effectIndex = 0;
@@ -55,11 +55,11 @@ uint32_t effectCycleStartMs = 0;
 void applySeasonForToday() {
   // A rejected (stale) read can still sit in `today` for debugging, so only
   // trust the month/day once the date is valid.
-  activeSeason = today.valid ? &getActiveSeason(today.month, today.day)
-                             : &getActiveSeason(0, 0);
-  currentPalette = activeSeason->palette;
+  getSeason(activeSeasonIndex(today.valid ? today.month : 0, today.day),
+            activeSeason);
+  currentPalette = activeSeason.palette;
   effectIndex = 0;
-  currentEffect = activeSeason->effects[0];
+  currentEffect = seasonEffect(activeSeason, 0);
   effectCycleStartMs = millis();
 }
 
@@ -74,7 +74,9 @@ void publishStatus() {
            today.day);
   Bridge.put("date", date);
   Bridge.put("date_valid", today.valid ? "yes" : "no");
-  Bridge.put("season", activeSeason->name);
+  char name[16];
+  seasonName(activeSeason, name, sizeof(name));
+  Bridge.put("season", name);
   // Stack buffers, not String: with RAM this tight, a failed heap
   // allocation silently yields an empty String.
   char num[12];
@@ -141,8 +143,8 @@ void loop() {
 #endif
 
   if (millis() - effectCycleStartMs >= EFFECT_CYCLE_MS) {
-    effectIndex = (effectIndex + 1) % activeSeason->numEffects;
-    currentEffect = activeSeason->effects[effectIndex];
+    effectIndex = (effectIndex + 1) % activeSeason.numEffects;
+    currentEffect = seasonEffect(activeSeason, effectIndex);
     effectCycleStartMs = millis();
 #ifndef FAKE_DATE_MONTH
     publishStatus();

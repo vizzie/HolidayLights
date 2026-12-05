@@ -15,14 +15,11 @@ struct ShapeGeometry {
   int16_t yOffset; // y position of the bottom edge (usually 0)
 };
 
-// xOffset = previous shape's xOffset + its topCount (width) + 30-LED gap.
-// yOffset: windows sit 11 LEDs above the floor; the door goes to the floor.
-static const ShapeGeometry SHAPES[] = {
-    {47, 26, 47, 0, 11},    // window 1
-    {48, 25, 47, 56, 11},   // window 2: 0 + 26 + 30
-    {61, 29, 60, 111, 0},   // door: 56 + 25 + 30
-};
-static const uint8_t NUM_SHAPES = sizeof(SHAPES) / sizeof(SHAPES[0]);
+static const uint8_t NUM_SHAPES = 3;
+
+// The geometry table lives in flash (PROGMEM) to save RAM; this copies one
+// entry out.
+ShapeGeometry shapeAt(uint8_t index);
 
 struct Point {
   int16_t x;
