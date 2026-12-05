@@ -12,6 +12,8 @@ enum EffectId : uint8_t {
   EFFECT_STORM,     // candlelight, lightning, then purple slime oozes down
   EFFECT_HEARTBEAT, // lub-dub pulse that speeds up, then flatlines
   EFFECT_GHOST,     // pale glow drifting across the openings
+  EFFECT_CHRISTMAS_LIGHTS, // multi-color bulb string; built-in colors, random flicker/blink
+  EFFECT_SNOW,             // white flakes drifting down the sides of each opening
   EFFECT_SOLID, // holds a single flat color -- mainly for testing
 };
 

@@ -47,9 +47,9 @@ const TProgmemRGBPalette16 ThanksgivingPalette PROGMEM = {
 
 const TProgmemRGBPalette16 ChristmasPalette PROGMEM = {
     CRGB::Red,  CRGB::Red,   CRGB::Green, CRGB::Green,
-    CRGB::Red,  CRGB::Gold,  CRGB::Green, CRGB::Red,
-    CRGB::Green,CRGB::Red,   CRGB::Gold,  CRGB::Green,
-    CRGB::Red,  CRGB::Green, CRGB::Red,   CRGB::Green};
+    CRGB::Red,  CRGB::Red,  CRGB::Green, CRGB::Green,
+    CRGB::Red,  CRGB::Red,   CRGB::Green,  CRGB::Green,
+    CRGB::Red,  CRGB::Red, CRGB::Green,   CRGB::Green};
 
 // Used whenever today doesn't fall inside any defined season below.
 const TProgmemRGBPalette16 DefaultPalette PROGMEM = {
@@ -67,7 +67,7 @@ static const EffectId SpringEffects[] PROGMEM = {EFFECT_GRADIENT, EFFECT_DIAGONA
 static const EffectId IndependenceEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_SPARKLE, EFFECT_STRIPES, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
 static const EffectId HalloweenEffects[] PROGMEM = {EFFECT_STORM, EFFECT_HEARTBEAT, EFFECT_GHOST};
 static const EffectId ThanksgivingEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_GRADIENT};
-static const EffectId ChristmasEffects[] PROGMEM = {EFFECT_SPARKLE, EFFECT_CHASE, EFFECT_VERTICAL_WIPE, EFFECT_STRIPES};
+static const EffectId ChristmasEffects[] PROGMEM = {EFFECT_SPARKLE, EFFECT_CHASE, EFFECT_VERTICAL_WIPE, EFFECT_SNOW, EFFECT_STRIPES, EFFECT_CHRISTMAS_LIGHTS, EFFECT_DIAGONAL_WIPE};
 static const EffectId DefaultEffects[] PROGMEM = {EFFECT_CHASE, EFFECT_SPARKLE, EFFECT_STRIPES, EFFECT_VERTICAL_WIPE, EFFECT_GRADIENT, EFFECT_DIAGONAL_WIPE};
 
 #define EFFECT_COUNT(arr) (sizeof(arr) / sizeof((arr)[0]))

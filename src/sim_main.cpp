@@ -70,6 +70,10 @@ static const char *effectName(EffectId effect) {
     return "Heartbeat";
   case EFFECT_GHOST:
     return "Passing Ghost";
+  case EFFECT_CHRISTMAS_LIGHTS:
+    return "Christmas Lights";
+  case EFFECT_SNOW:
+    return "Snow";
   case EFFECT_SOLID:
     return "Solid";
   }
