@@ -674,6 +674,91 @@ static void renderGhost(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
   }
 }
 
+// ---- Christmas lights: a multi-color string of bulbs, a few misbehaving ----
+// Ignores the season's palette -- these are the classic bulb colors. Bulbs
+// are spaced along the strip with 1 or 2 dark pixels (the "wire") between
+// them; both the spacing and each bulb's color come from the bulb's number,
+// so there's no per-LED state. All bulbs glow steadily except a handful of
+// "misbehaving" ones tracked below, which either flicker (brightness
+// jitters) or blink (briefly go dark) and then settle back.
+#define NUM_BULB_COLORS 5
+#define BULB_EVENT_SLOTS 8
+#define BULB_EVENT_CHANCE 20 // out of 256, per frame, when a slot is free
+
+static CRGB bulbColor(uint16_t n) {
+  // Stepping 3 through 5 colors (plus a shift per group of 5) means
+  // neighboring bulbs never share a color.
+  switch ((uint16_t)(n * 3 + n / 5) % NUM_BULB_COLORS) {
+  case 0:
+    return CRGB(255, 0, 0); // red
+  case 1:
+    return CRGB(0, 255, 0); // green
+  case 2:
+    return CRGB(0, 40, 255); // blue
+  case 3:
+    return CRGB(255, 90, 0); // amber
+  default:
+    return CRGB(255, 190, 20); // warm yellow
+  }
+}
+
+// Dark pixels between bulb n and bulb n+1: 1 or 2, pseudo-random but fixed.
+static uint8_t bulbGap(uint16_t n) {
+  return 1 + ((uint8_t)(n * 167 + 71) >> 7);
+}
+
+static CRGB scaleColor(const CRGB &c, uint8_t level) {
+  return CRGB((uint8_t)(((uint16_t)c.r * level) >> 8),
+              (uint8_t)(((uint16_t)c.g * level) >> 8),
+              (uint8_t)(((uint16_t)c.b * level) >> 8));
+}
+
+struct BulbEvent {
+  uint16_t bulb;      // bulb number, not LED index
+  uint8_t framesLeft; // 0 = slot free
+  bool blink;         // true: goes dark; false: brightness flickers
+};
+static BulbEvent bulbEvents[BULB_EVENT_SLOTS];
+
+static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted) {
+  if (justStarted) {
+    for (uint8_t k = 0; k < BULB_EVENT_SLOTS; k++) {
+      bulbEvents[k].framesLeft = 0;
+    }
+  }
+
+  fill_solid(leds, numLeds, CRGB::Black);
+
+  uint16_t n = 0; // bulbs placed so far
+  for (uint16_t i = 0; i < numLeds; i += 1 + bulbGap(n), n++) {
+    CRGB c = bulbColor(n);
+    for (uint8_t k = 0; k < BULB_EVENT_SLOTS; k++) {
+      const BulbEvent &e = bulbEvents[k];
+      if (e.framesLeft == 0 || e.bulb != n) {
+        continue;
+      }
+      if (e.blink) {
+        c = CRGB::Black;
+      } else {
+        // Mostly near full with sudden dips, like a loose bulb.
+        c = scaleColor(c, random8(3) ? (uint8_t)(180 + random8(76)) : (uint8_t)(20 + random8(100)));
+      }
+    }
+    leds[i] = c;
+  }
+
+  for (uint8_t k = 0; k < BULB_EVENT_SLOTS; k++) {
+    BulbEvent &e = bulbEvents[k];
+    if (e.framesLeft > 0) {
+      e.framesLeft--;
+    } else if (random8() < BULB_EVENT_CHANCE) {
+      e.bulb = random16(n);
+      e.blink = random8(2);
+      e.framesLeft = e.blink ? 4 + random8(10) : 10 + random8(25);
+    }
+  }
+}
+
 // ---- Solid: flat color, no motion -- mainly for testing/calibration ----
 static CRGB solidColor = CRGB::White;
 
@@ -718,6 +803,9 @@ void renderEffect(EffectId effect, CRGB *leds, uint16_t numLeds,
     break;
   case EFFECT_GHOST:
     renderGhost(leds, numLeds, palette, frame, justStarted);
+    break;
+  case EFFECT_CHRISTMAS_LIGHTS:
+    renderChristmasLights(leds, numLeds, justStarted);
     break;
   case EFFECT_SOLID:
     renderSolid(leds, numLeds);
