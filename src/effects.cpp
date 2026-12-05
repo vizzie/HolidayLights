@@ -759,6 +759,58 @@ static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted
   }
 }
 
+// ---- Snow: white flakes falling down the openings ----
+// Ignores the season's palette -- snow is white. Like Sparkle there's a
+// fading background of faint twinkles, but the falling flakes are stateless:
+// each flake's position is a pure function of a running clock and its id, so
+// nothing is spawned or tracked. A flake walks down one side of an opening
+// (left sides count down the strip, right sides count up, like the drips),
+// wrapping back to the top at its own speed and phase so they never sync up.
+#define SNOW_FLAKES_PER_SIDE 3
+#define SNOW_TWINKLES_PER_FRAME 2
+#define SNOW_TWINKLE_CHANCE 100 // out of 256, per twinkle attempt
+
+static uint32_t snowClock = 0;
+
+static void drawSnowflake(CRGB *leds, uint16_t numLeds, uint16_t topIndex,
+                          int8_t direction, uint8_t length, uint8_t id) {
+  uint8_t speed = 20 + (uint8_t)(id * 73 + 19) % 41; // 1/256ths of an LED per frame
+  uint32_t span = (uint32_t)length << 8;
+  uint32_t pos = (snowClock * speed + (uint32_t)id * 40503UL) % span;
+  uint16_t idx = topIndex + direction * (int16_t)(pos >> 8);
+  if (idx < numLeds) {
+    uint8_t level = 190 + random8(66); // slight shimmer
+    leds[idx] = CRGB(level, level, level);
+  }
+}
+
+static void renderSnow(CRGB *leds, uint16_t numLeds, bool justStarted) {
+  if (justStarted) {
+    snowClock = 0;
+  }
+  snowClock++;
+
+  fadeToBlackBy(leds, numLeds, 40);
+
+  for (uint8_t k = 0; k < SNOW_TWINKLES_PER_FRAME; k++) {
+    if (random8() < SNOW_TWINKLE_CHANCE) {
+      uint8_t level = 60 + random8(120);
+      leds[random16(numLeds)] = CRGB(level, level, level);
+    }
+  }
+
+  uint16_t start = 0;
+  uint8_t id = 0;
+  for (uint8_t s = 0; s < NUM_SHAPES; s++) {
+    ShapeGeometry g = shapeAt(s);
+    for (uint8_t j = 0; j < SNOW_FLAKES_PER_SIDE; j++) {
+      drawSnowflake(leds, numLeds, start + g.leftCount - 1, -1, g.leftCount, id++);
+      drawSnowflake(leds, numLeds, start + g.leftCount + g.topCount, 1, g.rightCount, id++);
+    }
+    start += (uint16_t)g.leftCount + g.topCount + g.rightCount;
+  }
+}
+
 // ---- Solid: flat color, no motion -- mainly for testing/calibration ----
 static CRGB solidColor = CRGB::White;
 
@@ -806,6 +858,9 @@ void renderEffect(EffectId effect, CRGB *leds, uint16_t numLeds,
     break;
   case EFFECT_CHRISTMAS_LIGHTS:
     renderChristmasLights(leds, numLeds, justStarted);
+    break;
+  case EFFECT_SNOW:
+    renderSnow(leds, numLeds, justStarted);
     break;
   case EFFECT_SOLID:
     renderSolid(leds, numLeds);
