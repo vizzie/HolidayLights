@@ -14,6 +14,7 @@ enum EffectId : uint8_t {
   EFFECT_GHOST,     // pale glow drifting across the openings
   EFFECT_CHRISTMAS_LIGHTS, // multi-color bulb string; built-in colors, random flicker/blink
   EFFECT_SNOW,             // white flakes drifting down the sides of each opening
+  EFFECT_SNOWFALL,         // flakes pile up on the ground and window tops, then melt
   EFFECT_SOLID, // holds a single flat color -- mainly for testing
 };
 

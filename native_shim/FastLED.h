@@ -79,6 +79,9 @@ inline uint8_t random8() {
 inline uint8_t random8(uint8_t max) {
   return max == 0 ? 0 : (uint8_t)(rand() % max);
 }
+inline uint16_t random16() {
+  return (uint16_t)(rand() & 0xFFFF);
+}
 inline uint16_t random16(uint16_t max) {
   return max == 0 ? 0 : (uint16_t)(rand() % max);
 }

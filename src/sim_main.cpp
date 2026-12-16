@@ -74,6 +74,8 @@ static const char *effectName(EffectId effect) {
     return "Christmas Lights";
   case EFFECT_SNOW:
     return "Snow";
+  case EFFECT_SNOWFALL:
+    return "Snowfall";
   case EFFECT_SOLID:
     return "Solid";
   }

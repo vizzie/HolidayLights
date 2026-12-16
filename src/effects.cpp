@@ -811,6 +811,191 @@ static void renderSnow(CRGB *leds, uint16_t numLeds, bool justStarted) {
   }
 }
 
+// ---- Snowfall: flakes fall, pile up, and melt away ----
+// White only (not a palette color). Flakes drift down the sides of each
+// opening and land on a pile that grows up from the bottom end of that side;
+// every 4 flakes add one pixel of pile height, and the pixel at the top of a
+// pile is dimmed to show a partial pixel (1-3 flakes). Other flakes land on
+// top of the openings: each top-row pixel holds up to 4 flakes, shown as its
+// brightness. The snowfall rate itself swells and tapers over time. Every flake in a pile melts independently, so a pile of N
+// flakes loses one at N times the per-flake chance. The per-flake rate is
+// picked each time the effect starts: a slow melt lets the piles grow tall,
+// a fast one keeps them low.
+#define SNOWFALL_NUM_FLAKES 12
+#define SNOWFALL_NUM_SIDES (NUM_SHAPES * 2) // left, right of each opening
+#define SNOWFALL_FLAKES_PER_PIXEL 4
+#define SNOWFALL_MAX_PILE 80       // flakes per side (20 pixels)
+#define SNOWFALL_SPAWN_CHANCE 28   // out of 256, per frame per free slot, at full intensity
+#define SNOWFALL_TOP_CHANCE 32     // out of 256, per frame a flake lands on a top row, at full intensity
+#define SNOWFALL_INTENSITY_STEP 4  // frames per step of intensity: a full swing takes ~30s
+#define SNOWFALL_MIN_MELT 16       // out of 65536, per flake per frame (~2 min lifetime)
+#define SNOWFALL_MELT_SPREAD 95    // up to +95 (~20s lifetime)
+
+struct SnowFlake {
+  uint8_t side;   // index into snowPiles
+  uint8_t row;    // pixels fallen from the top of that side
+  uint8_t speed;  // 1/256ths of a pixel per frame; 0 = slot free
+  uint8_t subStep;
+  uint8_t level;  // this flake's brightness
+};
+static SnowFlake snowFlakes[SNOWFALL_NUM_FLAKES];
+static uint8_t snowPiles[SNOWFALL_NUM_SIDES];  // flakes piled on each side
+static uint8_t snowTop[40];                    // 4-bit flake counts, one per top-row pixel
+static uint8_t snowMelt = SNOWFALL_MIN_MELT;
+// Snowfall intensity drifts toward a random target one step at a time, so
+// the snow swells and tapers (down to a complete lull) without lurching.
+static uint8_t snowIntensity = 128;
+static uint8_t snowTarget = 128;
+static uint8_t snowStepCount = 0;
+
+static uint8_t snowTopCount(uint8_t t) {
+  return (snowTop[t >> 1] >> ((t & 1) * 4)) & 0x0F;
+}
+
+static void setSnowTopCount(uint8_t t, uint8_t count) {
+  uint8_t shift = (t & 1) * 4;
+  snowTop[t >> 1] = (snowTop[t >> 1] & ~(0x0F << shift)) | (count << shift);
+}
+
+// Brightness of a pile pixel holding `quarters` of a full pixel (1-4). The
+// base level varies per LED so the pile has some texture.
+static CRGB snowPixel(uint16_t ledIndex, uint8_t quarters) {
+  uint8_t base = 110 + (uint8_t)(ledIndex * 167 + 71) % 90;
+  uint8_t level = (uint8_t)(((uint16_t)base * quarters) >> 2);
+  return CRGB(level, level, level);
+}
+
+static void renderSnowfall(CRGB *leds, uint16_t numLeds, bool justStarted) {
+  if (justStarted) {
+    memset(snowFlakes, 0, sizeof(snowFlakes));
+    memset(snowPiles, 0, sizeof(snowPiles));
+    memset(snowTop, 0, sizeof(snowTop));
+    snowMelt = SNOWFALL_MIN_MELT + random8(SNOWFALL_MELT_SPREAD + 1);
+    snowIntensity = 128;
+    snowTarget = random8();
+  }
+
+  if (++snowStepCount >= SNOWFALL_INTENSITY_STEP) {
+    snowStepCount = 0;
+    if (snowIntensity < snowTarget) {
+      snowIntensity++;
+    } else if (snowIntensity > snowTarget) {
+      snowIntensity--;
+    } else {
+      snowTarget = random8();
+    }
+  }
+  uint8_t spawnChance = (uint8_t)(((uint16_t)snowIntensity * SNOWFALL_SPAWN_CHANCE) >> 8);
+  uint8_t topChance = (uint8_t)(((uint16_t)snowIntensity * SNOWFALL_TOP_CHANCE) >> 8);
+
+  fill_solid(leds, numLeds, CRGB::Black);
+
+  // Walk the openings once, drawing piles and top rows and recording where
+  // each side's top LED is so flakes can be placed below.
+  uint16_t sideTop[SNOWFALL_NUM_SIDES];   // LED index of the top of each side
+  uint8_t sideLength[SNOWFALL_NUM_SIDES];
+  uint16_t topStart[NUM_SHAPES];          // LED index of each top row's first pixel
+  uint8_t topFirst[NUM_SHAPES];           // snowTop index of that pixel
+  uint8_t topLength[NUM_SHAPES];
+  uint16_t start = 0;
+  uint8_t t = 0;
+  for (uint8_t s = 0; s < NUM_SHAPES; s++) {
+    ShapeGeometry g = shapeAt(s);
+    sideTop[s * 2] = start + g.leftCount - 1;
+    sideLength[s * 2] = g.leftCount;
+    sideTop[s * 2 + 1] = start + g.leftCount + g.topCount;
+    sideLength[s * 2 + 1] = g.rightCount;
+    topStart[s] = start + g.leftCount;
+    topFirst[s] = t;
+    topLength[s] = g.topCount;
+    t += g.topCount;
+    start += (uint16_t)g.leftCount + g.topCount + g.rightCount;
+  }
+
+  // Piles: full pixels from the bottom end of the side, then a dimmer
+  // partial pixel on top.
+  for (uint8_t k = 0; k < SNOWFALL_NUM_SIDES; k++) {
+    int8_t dir = (k & 1) ? 1 : -1; // direction down the strip
+    uint16_t bottom = sideTop[k] + dir * (int16_t)(sideLength[k] - 1);
+    uint8_t full = snowPiles[k] / SNOWFALL_FLAKES_PER_PIXEL;
+    uint8_t part = snowPiles[k] % SNOWFALL_FLAKES_PER_PIXEL;
+    for (uint8_t j = 0; j < full; j++) {
+      uint16_t idx = bottom - dir * (int16_t)j;
+      leds[idx] = snowPixel(idx, SNOWFALL_FLAKES_PER_PIXEL);
+    }
+    if (part) {
+      uint16_t idx = bottom - dir * (int16_t)full;
+      leds[idx] = snowPixel(idx, part);
+    }
+  }
+
+  // Top rows.
+  for (uint8_t s = 0; s < NUM_SHAPES; s++) {
+    for (uint8_t j = 0; j < topLength[s]; j++) {
+      uint8_t count = snowTopCount(topFirst[s] + j);
+      if (count) {
+        leds[topStart[s] + j] = snowPixel(topStart[s] + j, count);
+      }
+    }
+  }
+
+  // Melt: each flake in a pile has the same small chance per frame.
+  for (uint8_t k = 0; k < SNOWFALL_NUM_SIDES; k++) {
+    if (snowPiles[k] > 0 && random16() < (uint16_t)snowPiles[k] * snowMelt) {
+      snowPiles[k]--;
+    }
+  }
+  for (uint8_t j = 0; j < t; j++) {
+    uint8_t count = snowTopCount(j);
+    if (count > 0 && random16() < (uint16_t)count * snowMelt) {
+      setSnowTopCount(j, count - 1);
+    }
+  }
+
+  // A flake lands on a random top-row pixel; it flashes bright for a frame.
+  if (random8() < topChance) {
+    uint8_t pick = random8(t);
+    uint8_t count = snowTopCount(pick);
+    if (count < SNOWFALL_FLAKES_PER_PIXEL) {
+      setSnowTopCount(pick, count + 1);
+      uint8_t s = 0;
+      while (s < NUM_SHAPES - 1 && pick >= topFirst[s + 1]) {
+        s++;
+      }
+      leds[topStart[s] + (pick - topFirst[s])] = CRGB::White;
+    }
+  }
+
+  // Falling flakes.
+  for (uint8_t i = 0; i < SNOWFALL_NUM_FLAKES; i++) {
+    SnowFlake &f = snowFlakes[i];
+    if (f.speed == 0) {
+      if (random8() < spawnChance) {
+        f.side = random8(SNOWFALL_NUM_SIDES);
+        f.row = 0;
+        f.speed = 24 + random8(57); // ~0.1 - 0.3 pixel/frame
+        f.subStep = 0;
+        f.level = 120 + random8(136);
+      }
+      continue;
+    }
+    uint8_t piled = (snowPiles[f.side] + SNOWFALL_FLAKES_PER_PIXEL - 1) / SNOWFALL_FLAKES_PER_PIXEL;
+    if (f.row + piled + 1 >= sideLength[f.side]) {
+      // Reached the top of the pile: join it (or just vanish if it's full).
+      if (snowPiles[f.side] < SNOWFALL_MAX_PILE) {
+        snowPiles[f.side]++;
+      }
+      f.speed = 0;
+      continue;
+    }
+    int8_t dir = (f.side & 1) ? 1 : -1;
+    leds[sideTop[f.side] + dir * (int16_t)f.row] = CRGB(f.level, f.level, f.level);
+    uint16_t acc = (uint16_t)f.subStep + f.speed;
+    f.subStep = (uint8_t)acc;
+    f.row += acc >> 8;
+  }
+}
+
 // ---- Solid: flat color, no motion -- mainly for testing/calibration ----
 static CRGB solidColor = CRGB::White;
 
@@ -861,6 +1046,9 @@ void renderEffect(EffectId effect, CRGB *leds, uint16_t numLeds,
     break;
   case EFFECT_SNOW:
     renderSnow(leds, numLeds, justStarted);
+    break;
+  case EFFECT_SNOWFALL:
+    renderSnowfall(leds, numLeds, justStarted);
     break;
   case EFFECT_SOLID:
     renderSolid(leds, numLeds);
