@@ -520,8 +520,8 @@ static void renderStripes(CRGB *leds, uint16_t numLeds,
 // clockwise. The rotation speed itself wanders like a drunk walk, a little
 // at a time, within +/- GRADIENT_SPEED_VARIATION of its starting speed.
 #define GRADIENT_START_ANGLE 0      // degrees clockwise from "bottom to top"
-#define GRADIENT_ROTATION_SPEED 6   // degrees/second: + clockwise, - counter-clockwise, 0 = none
-#define GRADIENT_SPEED_VARIATION 4  // degrees/second the speed may wander either way; 0 = steady
+#define GRADIENT_ROTATION_SPEED 0   // degrees/second: + clockwise, - counter-clockwise, 0 = none
+#define GRADIENT_SPEED_VARIATION 30  // degrees/second the speed may wander either way; 0 = steady
 
 #define GRADIENT_ANGLE_PER_DEGREE 11930465UL // 2^32 / 360
 // Angle added per frame at 1/16 degree/second: 2^32/360/16 per second.
