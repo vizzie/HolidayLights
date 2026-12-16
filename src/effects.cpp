@@ -166,6 +166,8 @@ union EffectScratch {
   struct {
     CRGB colors[3];
     uint8_t numColors;
+    uint32_t angle; // 0..2^32 is one full turn
+    int16_t speed;  // rotation, in 1/16 degree per second
   } gradient;
   StormState storm;
   HeartState heart;
@@ -510,28 +512,99 @@ static void renderStripes(CRGB *leds, uint16_t numLeds,
   offset += acc >> 8;
 }
 
-// ---- 2D: slow-drifting vertical gradient, bottom to top ----
+// ---- 2D: slow-drifting gradient that slowly rotates ----
 // Blends through three colors picked at random from the palette each time
 // the effect starts, looping back from the last to the first so the drift
-// never has a seam.
+// never has a seam. The direction the colors run in rotates around the
+// house: 0 degrees runs bottom to top, 90 left to right, and so on
+// clockwise. The rotation speed itself wanders like a drunk walk, a little
+// at a time, within +/- GRADIENT_SPEED_VARIATION of its starting speed.
+#define GRADIENT_START_ANGLE 0      // degrees clockwise from "bottom to top"
+#define GRADIENT_ROTATION_SPEED 6   // degrees/second: + clockwise, - counter-clockwise, 0 = none
+#define GRADIENT_SPEED_VARIATION 4  // degrees/second the speed may wander either way; 0 = steady
+
+#define GRADIENT_ANGLE_PER_DEGREE 11930465UL // 2^32 / 360
+// Angle added per frame at 1/16 degree/second: 2^32/360/16 per second.
+#define GRADIENT_ANGLE_STEP (745654L * FRAME_MS / 1000)
+#define GRADIENT_WANDER_FRAMES MS_TO_FRAMES(120) // between nudges to the speed
+
+// sin of a 16-bit angle (65536 = one turn) scaled to +/-256, interpolated from
+// a quarter-wave table in flash. FastLED's sin16 keeps its table in RAM on
+// AVR, which costs more than this table does.
+static const uint16_t SIN_QUARTER[17] PROGMEM = {0, 25, 50, 74, 98, 121, 142, 162, 181, 198, 213, 226, 237, 245, 251, 255, 256};
+
+static int16_t quarterSine(uint16_t w) { // w: 0..0x4000 -> 0..256
+  uint8_t i = (uint8_t)(w >> 10);
+  uint16_t a, b;
+  memcpy_P(&a, &SIN_QUARTER[i], sizeof(a));
+  memcpy_P(&b, &SIN_QUARTER[i + 1], sizeof(b));
+  return (int16_t)(a + (((int32_t)b - a) * (w & 1023) >> 10));
+}
+
+static int16_t sin256(uint16_t theta) {
+  uint16_t w = theta & 0x3FFF;
+  int16_t v = quarterSine((theta & 0x4000) ? (uint16_t)(0x4000 - w) : w);
+  return (theta & 0x8000) ? (int16_t)-v : v;
+}
+
 static void renderGradient(CRGB *leds, uint16_t numLeds,
                             const TProgmemRGBPalette16 &palette, uint16_t frame,
                             bool justStarted) {
   CRGB (&colors)[3] = scratch.gradient.colors;
   uint8_t &numColors = scratch.gradient.numColors;
+  uint32_t &angle = scratch.gradient.angle;
+  int16_t &speed = scratch.gradient.speed;
   if (justStarted) {
     numColors = pickThreeColors(palette, colors);
+    angle = (uint32_t)(((GRADIENT_START_ANGLE % 360) + 360) % 360) * GRADIENT_ANGLE_PER_DEGREE;
+    speed = GRADIENT_ROTATION_SPEED * 16;
   }
+
+  // Rotate, and every few frames nudge the speed up or down a bit.
+  const int16_t baseSpeed = GRADIENT_ROTATION_SPEED * 16;
+  const int16_t range = GRADIENT_SPEED_VARIATION * 16;
+  if (range > 0 && frame % GRADIENT_WANDER_FRAMES == 0) {
+    int16_t nudge = range / 16 > 0 ? range / 16 : 1;
+    speed += random8(2) ? nudge : -nudge;
+    if (speed > baseSpeed + range) {
+      speed = baseSpeed + range;
+    } else if (speed < baseSpeed - range) {
+      speed = baseSpeed - range;
+    }
+  }
+  angle += (uint32_t)((int32_t)speed * GRADIENT_ANGLE_STEP);
 
   const uint16_t segment = 256; // position units per color-to-color blend
   uint16_t cycle = numColors * segment;
+  int16_t width = mappedWidth();
   int16_t height = mappedHeight();
+
+  // The colors run along direction (sin, cos) of the angle, measured from
+  // the center of the house. Scale positions so one cycle spans the whole
+  // house's extent along that direction: at 0 degrees that's exactly the
+  // height, at 90 it's the width.
+  uint16_t theta = (uint16_t)(angle >> 16);
+  int32_t s = sin256(theta); // +/-256
+  int32_t c = sin256(theta + 0x4000);
+  int32_t half = (int32_t)(width / 2) * (s < 0 ? -s : s) + (int32_t)(height / 2) * (c < 0 ? -c : c);
+  if (half < 1) {
+    half = 1;
+  }
+  int32_t scale = ((int32_t)(cycle - 1) << 16) / (2 * half);
+
   // Drift ~30s per full cycle; 65536 frames is a whole number of cycles for
   // 3 colors, so the frame counter wrapping doesn't cause a jump.
   uint16_t phase = (uint16_t)((uint32_t)frame * cycle / 1024);
   for (uint16_t i = 0; i < numLeds; i++) {
     Point p = ledIndexToXY(i);
-    uint16_t pos = ((uint16_t)map(p.y, 0, height, 0, cycle - 1) + phase) % cycle;
+    int32_t proj = (int32_t)(p.x - width / 2) * s + (int32_t)(p.y - height / 2) * c;
+    int32_t pos0 = ((proj + half) * scale) >> 16;
+    if (pos0 < 0) {
+      pos0 = 0;
+    } else if (pos0 > cycle - 1) {
+      pos0 = cycle - 1;
+    }
+    uint16_t pos = ((uint16_t)pos0 + phase) % cycle;
     uint8_t from = pos / segment;
     uint8_t to = (from + 1) % numColors;
     leds[i] = mixColor(colors[from], colors[to], (uint8_t)(pos % segment));
