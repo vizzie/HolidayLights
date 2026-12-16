@@ -102,6 +102,7 @@ int main() {
                                          SDL_WINDOWPOS_CENTERED, windowW, windowH, 0);
   SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
   updateWindowTitle(window);
+  SDL_RaiseWindow(window); // launched from a build, it would otherwise open behind the IDE
 
   int16_t maxHeight = mappedHeight();
   uint16_t frame = 0;
