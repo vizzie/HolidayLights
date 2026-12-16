@@ -546,12 +546,12 @@ static void renderGradient(CRGB *leds, uint16_t numLeds,
 // few seconds, then slowly fades back into the candlelight. The next strike
 // comes 10-30 seconds after that. The flash is literal white -- no palette
 // color reads as lightning.
-#define STORM_MIN_GAP_FRAMES 333  // ~10s at ~30ms/frame
-#define STORM_MAX_GAP_FRAMES 1000 // ~30s
+#define STORM_MIN_GAP_FRAMES SECONDS_TO_FRAMES(10)
+#define STORM_MAX_GAP_FRAMES SECONDS_TO_FRAMES(30)
 #define SLIME_SPEED 5             // 1/16ths of a row per frame: top to bottom in ~8s
 #define SLIME_MAX_LAG 15          // rows some sides trail behind others, for an uneven drip
-#define SLIME_HOLD_FRAMES 167     // ~5s fully covered
-#define SLIME_FADE_FRAMES 133     // ~4s fading back to candlelight
+#define SLIME_HOLD_FRAMES SECONDS_TO_FRAMES(5) // fully covered
+#define SLIME_FADE_FRAMES SECONDS_TO_FRAMES(4) // fading back to candlelight
 
 // Flash brightness for each frame of a strike. After the last entry the
 // flash decays smoothly instead.
@@ -565,7 +565,7 @@ static void renderStorm(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
   if (justStarted) {
     memset(&storm, 0, sizeof(storm));
     storm.phase = STORM_CANDLES;
-    storm.timer = 100; // first strike after ~3s, so it shows up quickly
+    storm.timer = SECONDS_TO_FRAMES(3); // first strike after ~3s, so it shows up quickly
     storm.flash = 0;
   }
 
@@ -667,7 +667,7 @@ static void renderStorm(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
 #define HEART_DUB_DELAY 7         // frames from "lub" to "dub"
 #define HEART_DECAY 35            // brightness lost per frame after each thump
 #define HEART_GLOW 24             // resting brightness between beats
-#define HEART_FLATLINE_FRAMES 120 // ~3.6s of darkness before restarting
+#define HEART_FLATLINE_FRAMES MS_TO_FRAMES(3600) // darkness before restarting
 
 // Brightness `t` frames after a thump that peaked at `peak`.
 static uint8_t thump(uint8_t t, uint8_t peak) {
@@ -725,7 +725,7 @@ static void renderGhost(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
   if (justStarted) {
     memset(&ghost, 0, sizeof(ghost));
     ghost.direction = 1;
-    ghost.waitFrames = 30;
+    ghost.waitFrames = SECONDS_TO_FRAMES(1);
   }
 
   if (ghost.waitFrames > 0) {
@@ -739,7 +739,7 @@ static void renderGhost(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
     ghost.subStep = (uint8_t)acc;
     ghost.x += (acc >> 8) * ghost.direction;
     if (ghost.x < -GHOST_RADIUS || ghost.x > width + GHOST_RADIUS) {
-      ghost.waitFrames = 30 + random16(120); // ~1-5s before the next pass
+      ghost.waitFrames = SECONDS_TO_FRAMES(1) + random16(SECONDS_TO_FRAMES(4)); // ~1-5s before the next pass
     }
   }
 
@@ -862,7 +862,7 @@ static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted
 #define SNOWFALL_MAX_PILE 80       // flakes per side (20 pixels)
 #define SNOWFALL_SPAWN_CHANCE 28   // out of 256, per frame per free slot, at full intensity
 #define SNOWFALL_TOP_CHANCE 32     // out of 256, per frame a flake lands on a top row, at full intensity
-#define SNOWFALL_INTENSITY_STEP 4  // frames per step of intensity: a full swing takes ~30s
+#define SNOWFALL_INTENSITY_STEP MS_TO_FRAMES(120) // frames per step of intensity: a full swing takes ~30s
 #define SNOWFALL_MIN_MELT 16       // out of 65536, per flake per frame (~2 min lifetime)
 #define SNOWFALL_MELT_SPREAD 95    // up to +95 (~20s lifetime)
 

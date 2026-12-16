@@ -2,6 +2,15 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
+// Time between frames, in milliseconds. main.cpp (and the simulator) pace
+// the render loop with this, and effects that are specified in real time
+// (seconds, degrees/second) convert through the macros below, so changing
+// it keeps those durations right. Effects tuned in "per frame" units
+// (speeds, spawn chances) will speed up or slow down with it.
+#define FRAME_MS 30
+#define MS_TO_FRAMES(ms) ((uint16_t)((ms) / FRAME_MS))
+#define SECONDS_TO_FRAMES(s) MS_TO_FRAMES((s) * 1000UL)
+
 enum EffectId : uint8_t {
   EFFECT_CHASE,
   EFFECT_SPARKLE,

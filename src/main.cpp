@@ -159,5 +159,5 @@ void loop() {
 
   FastLED.show();
   frame++;
-  delay(30);
+  delay(FRAME_MS);
 }

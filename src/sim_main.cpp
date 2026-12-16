@@ -168,7 +168,7 @@ int main() {
     SDL_RenderPresent(renderer);
 
     frame++;
-    SDL_Delay(30); // matches the real firmware's ~30ms frame delay
+    SDL_Delay(FRAME_MS); // same pacing as the real firmware
   }
 
   SDL_DestroyRenderer(renderer);
