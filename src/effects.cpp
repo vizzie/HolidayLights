@@ -71,6 +71,141 @@ static uint8_t pickThreeColors(const TProgmemRGBPalette16 &palette, CRGB out[3])
   return n;
 }
 
+// ---- Per-effect state, shared ----
+// Only one effect runs at a time, so they all keep their state in one
+// union instead of each holding its own RAM -- the 32u4 has very little.
+// Every effect must therefore set up all of its state when it starts
+// (justStarted); nothing survives a switch to another effect.
+#define MAX_CHASE_PIXELS 6
+#define NUM_DRIPS 10
+#define BULB_EVENT_SLOTS 8
+#define SNOWFALL_NUM_FLAKES 12
+#define SNOWFALL_NUM_SIDES (NUM_SHAPES * 2) // left, right of each opening
+#define SNOWFALL_TOP_BYTES 40               // 4-bit flake counts, one per top-row pixel
+
+struct ChasePixel {
+  int16_t position; // fixed-point, 0..(numLeds-1)<<CHASE_POS_SHIFT
+  int16_t velocity; // fixed-point units/frame; sign = direction
+  uint8_t paletteIndex;
+};
+
+struct Drip {
+  uint16_t ledIndex;
+  int8_t direction;   // -1: down a left side, +1: down a right side
+  uint8_t remaining;  // LEDs left to travel before reaching the bottom
+  uint8_t speed;      // fraction of an LED per frame, out of 256
+  uint8_t subStep;    // accumulates speed; steps one LED on overflow
+  uint8_t paletteIndex;
+  bool active;
+};
+
+struct WipeState {
+  int16_t threshold;
+  uint16_t holdCounter;
+  uint8_t colorFromIndex;
+  uint8_t colorToIndex;
+  bool started;
+};
+
+struct StormState {
+  uint8_t phase;
+  uint16_t timer;    // frames to the next strike, or frames into the current phase
+  uint16_t progress; // slime depth from the top, in 1/16ths of a row
+  uint8_t flash;
+};
+
+struct HeartState {
+  uint8_t period;
+  uint8_t beatFrame;
+  uint8_t flatline; // frames of darkness left; 0 while beating
+};
+
+struct GhostState {
+  int16_t x;
+  uint8_t subStep;
+  int8_t direction;
+  uint16_t waitFrames; // frames until the next crossing; 0 while crossing
+};
+
+struct BulbEvent {
+  uint16_t bulb;      // bulb number, not LED index
+  uint8_t framesLeft; // 0 = slot free
+  bool blink;         // true: goes dark; false: brightness flickers
+};
+
+struct SnowFlake {
+  uint8_t side;   // index into snowPiles
+  uint8_t row;    // pixels fallen from the top of that side
+  uint8_t speed;  // 1/256ths of a pixel per frame; 0 = slot free
+  uint8_t subStep;
+  uint8_t level;  // this flake's brightness
+};
+
+union EffectScratch {
+  struct {
+    ChasePixel pixels[MAX_CHASE_PIXELS];
+    uint8_t count;
+  } chase;
+  struct {
+    Drip drips[NUM_DRIPS];
+  } sparkle;
+  WipeState vertWipe;
+  struct {
+    WipeState wipe;
+    int16_t max;
+    uint8_t corner; // 0: BL->TR, 1: TR->BL, 2: BR->TL, 3: TL->BR
+  } diagWipe;
+  struct {
+    uint16_t offset; // own counter, so it wraps cleanly at a stripe-cycle boundary
+    uint8_t subStep;
+    uint8_t speed;
+    uint8_t targetSpeed;
+    CRGB colors[3];
+    uint8_t numColors;
+  } stripes;
+  struct {
+    CRGB colors[3];
+    uint8_t numColors;
+  } gradient;
+  StormState storm;
+  HeartState heart;
+  GhostState ghost;
+  BulbEvent bulbEvents[BULB_EVENT_SLOTS];
+  struct {
+    SnowFlake flakes[SNOWFALL_NUM_FLAKES];
+    uint8_t piles[SNOWFALL_NUM_SIDES]; // flakes piled on each side
+    uint8_t top[SNOWFALL_TOP_BYTES];
+    uint8_t melt;
+    // Intensity drifts toward a random target one step at a time, so the
+    // snow swells and tapers (down to a complete lull) without lurching.
+    uint8_t intensity;
+    uint8_t target;
+    uint8_t stepCount;
+  } snow;
+};
+static EffectScratch scratch;
+
+// Short names for the pieces above, so each effect reads as if the state
+// were its own. References to a static fold away at compile time.
+static ChasePixel (&chasePixels)[MAX_CHASE_PIXELS] = scratch.chase.pixels;
+static uint8_t &numChasePixels = scratch.chase.count;
+static Drip (&drips)[NUM_DRIPS] = scratch.sparkle.drips;
+static WipeState &vertWipe = scratch.vertWipe;
+static WipeState &diagWipe = scratch.diagWipe.wipe;
+static int16_t &diagWipeMax = scratch.diagWipe.max;
+static uint8_t &diagWipeCorner = scratch.diagWipe.corner;
+static StormState &storm = scratch.storm;
+static HeartState &heart = scratch.heart;
+static GhostState &ghost = scratch.ghost;
+static BulbEvent (&bulbEvents)[BULB_EVENT_SLOTS] = scratch.bulbEvents;
+static SnowFlake (&snowFlakes)[SNOWFALL_NUM_FLAKES] = scratch.snow.flakes;
+static uint8_t (&snowPiles)[SNOWFALL_NUM_SIDES] = scratch.snow.piles;
+static uint8_t (&snowTop)[SNOWFALL_TOP_BYTES] = scratch.snow.top;
+static uint8_t &snowMelt = scratch.snow.melt;
+static uint8_t &snowIntensity = scratch.snow.intensity;
+static uint8_t &snowTarget = scratch.snow.target;
+static uint8_t &snowStepCount = scratch.snow.stepCount;
+
 // ---- Linear: multiple independent pixels chasing along the wire ----
 // Each has its own fixed-point position/velocity (avoids float math on the
 // 32u4) and bounces off both ends. When two land on the same LED in the
@@ -78,16 +213,7 @@ static uint8_t pickThreeColors(const TProgmemRGBPalette16 &palette, CRGB out[3])
 // the other -- since these are discrete LEDs, "overlap" can only mean
 // "same index, same frame," there's no partial/sub-pixel overlap to blend.
 #define MIN_CHASE_PIXELS 2
-#define MAX_CHASE_PIXELS 6
 #define CHASE_POS_SHIFT 4 // fixed-point: 16 sub-positions per LED
-
-struct ChasePixel {
-  int16_t position; // fixed-point, 0..(numLeds-1)<<CHASE_POS_SHIFT
-  int16_t velocity; // fixed-point units/frame; sign = direction
-  uint8_t paletteIndex;
-};
-static ChasePixel chasePixels[MAX_CHASE_PIXELS];
-static uint8_t numChasePixels = 0;
 
 static void startChasePixels(uint16_t numLeds) {
   numChasePixels = MIN_CHASE_PIXELS + random8(MAX_CHASE_PIXELS - MIN_CHASE_PIXELS + 1);
@@ -145,21 +271,9 @@ static void renderChase(CRGB *leds, uint16_t numLeds,
 //    index - 1, going down the right side is index + 1.
 //  - Twinkles flash random LEDs anywhere on the strip and fade out. They
 //    need no state -- the per-frame fade does the decay.
-#define NUM_DRIPS 10
 #define DRIP_SPAWN_CHANCE 8    // out of 256, per idle drip slot per frame
 #define TWINKLES_PER_FRAME 3   // max new twinkles per frame
 #define TWINKLE_CHANCE 160     // out of 256, per twinkle attempt
-
-struct Drip {
-  uint16_t ledIndex;
-  int8_t direction;   // -1: down a left side, +1: down a right side
-  uint8_t remaining;  // LEDs left to travel before reaching the bottom
-  uint8_t speed;      // fraction of an LED per frame, out of 256
-  uint8_t subStep;    // accumulates speed; steps one LED on overflow
-  uint8_t paletteIndex;
-  bool active;
-};
-static Drip drips[NUM_DRIPS];
 
 static void spawnDrip(Drip &d, uint8_t paletteIndex) {
   uint8_t shape = random8(NUM_SHAPES);
@@ -198,7 +312,10 @@ static void advanceDrip(Drip &d) {
 }
 
 static void renderSparkles(CRGB *leds, uint16_t numLeds,
-                            const TProgmemRGBPalette16 &palette) {
+                            const TProgmemRGBPalette16 &palette, bool justStarted) {
+  if (justStarted) {
+    memset(drips, 0, sizeof(drips)); // all slots idle
+  }
   fadeToBlackBy(leds, numLeds, 40);
 
   for (uint8_t k = 0; k < TWINKLES_PER_FRAME; k++) {
@@ -229,14 +346,6 @@ static void renderSparkles(CRGB *leds, uint16_t numLeds,
 // palette's 16 defined colors in turn.
 static const uint8_t WIPE_COLOR_STEP = 16;
 
-struct WipeState {
-  int16_t threshold;
-  uint16_t holdCounter;
-  uint8_t colorFromIndex;
-  uint8_t colorToIndex;
-  bool started;
-};
-
 // Advances to the next palette color, skipping entries identical to the
 // current one -- several palettes repeat a color back to back (Red, Red,
 // Orange, Orange, ...), and wiping a color over itself just looks stalled.
@@ -255,10 +364,13 @@ static void advanceWipeColors(WipeState &w, const TProgmemRGBPalette16 &palette)
 
 // ---- 2D: hard-edge wipe up the y-axis ----
 static const uint16_t VERTICAL_WIPE_HOLD_FRAMES = 40; // hold at the top before the next wipe
-static WipeState vertWipe = {0, 0, 0, 0, false};
 
 static void renderVerticalWipe(CRGB *leds, uint16_t numLeds,
-                                const TProgmemRGBPalette16 &palette, uint16_t frame) {
+                                const TProgmemRGBPalette16 &palette, uint16_t frame,
+                                bool justStarted) {
+  if (justStarted) {
+    memset(&vertWipe, 0, sizeof(vertWipe));
+  }
   if (!vertWipe.started) {
     vertWipe.started = true;
     advanceWipeColors(vertWipe, palette);
@@ -289,9 +401,6 @@ static void renderVerticalWipe(CRGB *leds, uint16_t numLeds,
 // next palette color.
 static const uint16_t DIAGONAL_WIPE_HOLD_FRAMES = 20;
 
-static WipeState diagWipe = {0, 0, 0, 0, false};
-static int16_t diagWipeMax = 0;
-static uint8_t diagWipeCorner = 0; // 0: BL->TR, 1: TR->BL, 2: BR->TL, 3: TL->BR
 
 // Distance from `p` to the wipe's starting corner, measured along the
 // chosen 45-degree diagonal -- 0 at the start corner, diagWipeMax at the
@@ -317,8 +426,12 @@ static void startNextDiagonalWipe(const TProgmemRGBPalette16 &palette) {
 }
 
 static void renderDiagonalWipe(CRGB *leds, uint16_t numLeds,
-                                const TProgmemRGBPalette16 &palette, uint16_t frame) {
+                                const TProgmemRGBPalette16 &palette, uint16_t frame,
+                                bool justStarted) {
   (void)frame; // progress is tracked in diagWipe, not the global frame clock
+  if (justStarted) {
+    memset(&diagWipe, 0, sizeof(diagWipe));
+  }
   if (!diagWipe.started) {
     diagWipe.started = true;
     startNextDiagonalWipe(palette);
@@ -362,14 +475,18 @@ static const uint8_t STRIPE_MAX_SPEED = 255; // 1 LED/frame, ~30 LEDs/s
 static void renderStripes(CRGB *leds, uint16_t numLeds,
                            const TProgmemRGBPalette16 &palette, bool justStarted) {
   const uint16_t stripeWidth = 10;
-  static uint16_t offset = 0; // own counter, so it wraps cleanly at a stripe-cycle boundary
-  static uint8_t subStep = 0;
-  static uint8_t speed = 128;
-  static uint8_t targetSpeed = 128;
-  static CRGB colors[3];
-  static uint8_t numColors = 0;
+  uint16_t &offset = scratch.stripes.offset;
+  uint8_t &subStep = scratch.stripes.subStep;
+  uint8_t &speed = scratch.stripes.speed;
+  uint8_t &targetSpeed = scratch.stripes.targetSpeed;
+  CRGB (&colors)[3] = scratch.stripes.colors;
+  uint8_t &numColors = scratch.stripes.numColors;
 
   if (justStarted) {
+    offset = 0;
+    subStep = 0;
+    speed = 128;
+    targetSpeed = 128;
     numColors = pickThreeColors(palette, colors);
   }
 
@@ -400,8 +517,8 @@ static void renderStripes(CRGB *leds, uint16_t numLeds,
 static void renderGradient(CRGB *leds, uint16_t numLeds,
                             const TProgmemRGBPalette16 &palette, uint16_t frame,
                             bool justStarted) {
-  static CRGB colors[3];
-  static uint8_t numColors = 0;
+  CRGB (&colors)[3] = scratch.gradient.colors;
+  uint8_t &numColors = scratch.gradient.numColors;
   if (justStarted) {
     numColors = pickThreeColors(palette, colors);
   }
@@ -443,17 +560,10 @@ static const uint8_t STRIKE_LENGTH = sizeof(STRIKE_LEVELS);
 
 enum StormPhase : uint8_t { STORM_CANDLES, STORM_STRIKE, SLIME_FALL, SLIME_HOLD, SLIME_FADE };
 
-struct StormState {
-  uint8_t phase;
-  uint16_t timer;    // frames to the next strike, or frames into the current phase
-  uint16_t progress; // slime depth from the top, in 1/16ths of a row
-  uint8_t flash;
-};
-static StormState storm = {STORM_CANDLES, 0, 0, 0};
-
 static void renderStorm(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16 &palette,
                         uint16_t frame, bool justStarted) {
   if (justStarted) {
+    memset(&storm, 0, sizeof(storm));
     storm.phase = STORM_CANDLES;
     storm.timer = 100; // first strike after ~3s, so it shows up quickly
     storm.flash = 0;
@@ -559,13 +669,6 @@ static void renderStorm(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
 #define HEART_GLOW 24             // resting brightness between beats
 #define HEART_FLATLINE_FRAMES 120 // ~3.6s of darkness before restarting
 
-struct HeartState {
-  uint8_t period;
-  uint8_t beatFrame;
-  uint8_t flatline; // frames of darkness left; 0 while beating
-};
-static HeartState heart = {HEART_START_PERIOD, 0, 0};
-
 // Brightness `t` frames after a thump that peaked at `peak`.
 static uint8_t thump(uint8_t t, uint8_t peak) {
   uint16_t drop = (uint16_t)t * HEART_DECAY;
@@ -616,18 +719,12 @@ static void renderHeartbeat(CRGB *leds, uint16_t numLeds, bool justStarted) {
 #define GHOST_SPEED 80      // 1/256ths of an LED per frame, ~14s to cross
 #define GHOST_BACKGROUND 30 // brightness of the faint palette glow behind it
 
-struct GhostState {
-  int16_t x;
-  uint8_t subStep;
-  int8_t direction;
-  uint16_t waitFrames; // frames until the next crossing; 0 while crossing
-};
-static GhostState ghost = {0, 0, 1, 0};
-
 static void renderGhost(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16 &palette,
                         uint16_t frame, bool justStarted) {
   int16_t width = mappedWidth();
   if (justStarted) {
+    memset(&ghost, 0, sizeof(ghost));
+    ghost.direction = 1;
     ghost.waitFrames = 30;
   }
 
@@ -682,7 +779,6 @@ static void renderGhost(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
 // "misbehaving" ones tracked below, which either flicker (brightness
 // jitters) or blink (briefly go dark) and then settle back.
 #define NUM_BULB_COLORS 5
-#define BULB_EVENT_SLOTS 8
 #define BULB_EVENT_CHANCE 20 // out of 256, per frame, when a slot is free
 
 static CRGB bulbColor(uint16_t n) {
@@ -712,13 +808,6 @@ static CRGB scaleColor(const CRGB &c, uint8_t level) {
               (uint8_t)(((uint16_t)c.g * level) >> 8),
               (uint8_t)(((uint16_t)c.b * level) >> 8));
 }
-
-struct BulbEvent {
-  uint16_t bulb;      // bulb number, not LED index
-  uint8_t framesLeft; // 0 = slot free
-  bool blink;         // true: goes dark; false: brightness flickers
-};
-static BulbEvent bulbEvents[BULB_EVENT_SLOTS];
 
 static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted) {
   if (justStarted) {
@@ -769,8 +858,6 @@ static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted
 // flakes loses one at N times the per-flake chance. The per-flake rate is
 // picked each time the effect starts: a slow melt lets the piles grow tall,
 // a fast one keeps them low.
-#define SNOWFALL_NUM_FLAKES 12
-#define SNOWFALL_NUM_SIDES (NUM_SHAPES * 2) // left, right of each opening
 #define SNOWFALL_FLAKES_PER_PIXEL 4
 #define SNOWFALL_MAX_PILE 80       // flakes per side (20 pixels)
 #define SNOWFALL_SPAWN_CHANCE 28   // out of 256, per frame per free slot, at full intensity
@@ -778,23 +865,6 @@ static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted
 #define SNOWFALL_INTENSITY_STEP 4  // frames per step of intensity: a full swing takes ~30s
 #define SNOWFALL_MIN_MELT 16       // out of 65536, per flake per frame (~2 min lifetime)
 #define SNOWFALL_MELT_SPREAD 95    // up to +95 (~20s lifetime)
-
-struct SnowFlake {
-  uint8_t side;   // index into snowPiles
-  uint8_t row;    // pixels fallen from the top of that side
-  uint8_t speed;  // 1/256ths of a pixel per frame; 0 = slot free
-  uint8_t subStep;
-  uint8_t level;  // this flake's brightness
-};
-static SnowFlake snowFlakes[SNOWFALL_NUM_FLAKES];
-static uint8_t snowPiles[SNOWFALL_NUM_SIDES];  // flakes piled on each side
-static uint8_t snowTop[40];                    // 4-bit flake counts, one per top-row pixel
-static uint8_t snowMelt = SNOWFALL_MIN_MELT;
-// Snowfall intensity drifts toward a random target one step at a time, so
-// the snow swells and tapers (down to a complete lull) without lurching.
-static uint8_t snowIntensity = 128;
-static uint8_t snowTarget = 128;
-static uint8_t snowStepCount = 0;
 
 static uint8_t snowTopCount(uint8_t t) {
   return (snowTop[t >> 1] >> ((t & 1) * 4)) & 0x0F;
@@ -815,9 +885,7 @@ static CRGB snowPixel(uint16_t ledIndex, uint8_t quarters) {
 
 static void renderSnowfall(CRGB *leds, uint16_t numLeds, bool justStarted) {
   if (justStarted) {
-    memset(snowFlakes, 0, sizeof(snowFlakes));
-    memset(snowPiles, 0, sizeof(snowPiles));
-    memset(snowTop, 0, sizeof(snowTop));
+    memset(&scratch.snow, 0, sizeof(scratch.snow));
     snowMelt = SNOWFALL_MIN_MELT + random8(SNOWFALL_MELT_SPREAD + 1);
     snowIntensity = 128;
     snowTarget = random8();
@@ -966,13 +1034,13 @@ void renderEffect(EffectId effect, CRGB *leds, uint16_t numLeds,
     renderChase(leds, numLeds, palette, justStarted);
     break;
   case EFFECT_SPARKLE:
-    renderSparkles(leds, numLeds, palette);
+    renderSparkles(leds, numLeds, palette, justStarted);
     break;
   case EFFECT_VERTICAL_WIPE:
-    renderVerticalWipe(leds, numLeds, palette, frame);
+    renderVerticalWipe(leds, numLeds, palette, frame, justStarted);
     break;
   case EFFECT_DIAGONAL_WIPE:
-    renderDiagonalWipe(leds, numLeds, palette, frame);
+    renderDiagonalWipe(leds, numLeds, palette, frame, justStarted);
     break;
   case EFFECT_STRIPES:
     renderStripes(leds, numLeds, palette, justStarted);

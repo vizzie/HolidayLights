@@ -19,7 +19,7 @@
 struct CRGB {
   uint8_t r, g, b;
 
-  constexpr CRGB() : r(0), g(0), b(0) {}
+  CRGB() = default; // trivial, like real FastLED, so CRGB can live in a union
   constexpr CRGB(uint8_t r_, uint8_t g_, uint8_t b_) : r(r_), g(g_), b(b_) {}
   constexpr CRGB(uint32_t hexcode)
       : r((uint8_t)(hexcode >> 16)), g((uint8_t)(hexcode >> 8)), b((uint8_t)hexcode) {}
