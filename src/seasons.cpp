@@ -2,9 +2,9 @@
 
 const TProgmemRGBPalette16 NewYearPalette PROGMEM = {
     CRGB::Gold,   CRGB::White,  CRGB::Silver, CRGB::Gold,
-    CRGB::White,  CRGB::Gold,   CRGB::Silver, CRGB::White,
+    CRGB::White,  CRGB::Gold,   CRGB::Black, CRGB::White,
     CRGB::Gold,   CRGB::Silver, CRGB::White,  CRGB::Gold,
-    CRGB::Silver, CRGB::Gold,   CRGB::White,  CRGB::Silver};
+    CRGB::Silver, CRGB::Gold,   CRGB::White,  CRGB::Black};
 
 const TProgmemRGBPalette16 ValentinesPalette PROGMEM = {
     CRGB::Red,     CRGB::HotPink, CRGB::White,   CRGB::Crimson,
