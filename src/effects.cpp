@@ -40,33 +40,44 @@ static CRGB mixColor(const CRGB &a, const CRGB &b, uint8_t amount) {
               (uint8_t)(a.b + (((int16_t)b.b - a.b) * amount >> 8)));
 }
 
-// Picks up to three different colors from the palette at random, for the
-// effects that use a small trio instead of the whole palette. Palettes
-// repeat colors, so duplicates are skipped; if the palette has fewer than
-// three distinct colors, returns however many it has. Returns the count.
-static uint8_t pickThreeColors(const TProgmemRGBPalette16 &palette, CRGB out[3]) {
-  CRGB distinct[16];
-  uint8_t numDistinct = 0;
+// Finds the palette's distinct colors and writes the palette index (0, 16,
+// ... 240) of each one's first appearance to `out`, in random order. Palettes
+// repeat colors -- the Christmas one is half red -- so picking by index would
+// favor the repeated ones; this treats each color equally. Returns the count.
+static uint8_t shuffledDistinctIndices(const TProgmemRGBPalette16 &palette, uint8_t out[16]) {
+  uint8_t n = 0;
   for (uint8_t k = 0; k < 16; k++) {
     CRGB c = ColorFromPalette(palette, k * 16);
     bool seen = false;
-    for (uint8_t d = 0; d < numDistinct; d++) {
-      if (sameColor(distinct[d], c)) {
+    for (uint8_t d = 0; d < n; d++) {
+      if (sameColor(ColorFromPalette(palette, out[d]), c)) {
         seen = true;
         break;
       }
     }
     if (!seen) {
-      distinct[numDistinct++] = c;
+      out[n++] = k * 16;
     }
   }
+  for (uint8_t k = 0; k + 1 < n; k++) {
+    uint8_t pick = k + random8(n - k); // Fisher-Yates shuffle
+    uint8_t t = out[k];
+    out[k] = out[pick];
+    out[pick] = t;
+  }
+  return n;
+}
+
+// Picks up to three different colors from the palette at random, for the
+// effects that use a small trio instead of the whole palette. If the palette
+// has fewer than three distinct colors, returns however many it has. Returns
+// the count.
+static uint8_t pickThreeColors(const TProgmemRGBPalette16 &palette, CRGB out[3]) {
+  uint8_t distinct[16];
+  uint8_t numDistinct = shuffledDistinctIndices(palette, distinct);
   uint8_t n = numDistinct < 3 ? numDistinct : 3;
   for (uint8_t k = 0; k < n; k++) {
-    uint8_t pick = k + random8(numDistinct - k); // partial Fisher-Yates shuffle
-    CRGB t = distinct[k];
-    distinct[k] = distinct[pick];
-    distinct[pick] = t;
-    out[k] = distinct[k];
+    out[k] = ColorFromPalette(palette, distinct[k]);
   }
   return n;
 }
@@ -76,7 +87,7 @@ static uint8_t pickThreeColors(const TProgmemRGBPalette16 &palette, CRGB out[3])
 // union instead of each holding its own RAM -- the 32u4 has very little.
 // Every effect must therefore set up all of its state when it starts
 // (justStarted); nothing survives a switch to another effect.
-#define MAX_CHASE_PIXELS 6
+#define MAX_CHASE_PIXELS 12
 #define NUM_DRIPS 10
 #define BULB_EVENT_SLOTS 8
 #define SNOWFALL_NUM_FLAKES 12
@@ -214,12 +225,16 @@ static uint8_t &snowStepCount = scratch.snow.stepCount;
 // same frame, their colors multiply together instead of one overwriting
 // the other -- since these are discrete LEDs, "overlap" can only mean
 // "same index, same frame," there's no partial/sub-pixel overlap to blend.
-#define MIN_CHASE_PIXELS 2
+#define MIN_CHASE_PIXELS 4
 #define CHASE_POS_SHIFT 4 // fixed-point: 16 sub-positions per LED
 
-static void startChasePixels(uint16_t numLeds) {
+static void startChasePixels(uint16_t numLeds, const TProgmemRGBPalette16 &palette) {
   numChasePixels = MIN_CHASE_PIXELS + random8(MAX_CHASE_PIXELS - MIN_CHASE_PIXELS + 1);
   int16_t maxPos = (int16_t)((numLeds - 1) << CHASE_POS_SHIFT);
+  // Each pixel gets its own palette color; there are more pixels than
+  // distinct colors in some palettes, so a few may share one.
+  uint8_t colorIndices[16];
+  uint8_t numColors = shuffledDistinctIndices(palette, colorIndices);
   for (uint8_t k = 0; k < numChasePixels; k++) {
     ChasePixel &p = chasePixels[k];
     // Spread starting positions evenly so they don't all bunch up at spawn.
@@ -228,14 +243,14 @@ static void startChasePixels(uint16_t numLeds) {
                      : 0;
     uint8_t speed = 4 + random8(21); // 0.25 - 1.5 px/frame
     p.velocity = random8(2) ? (int16_t)speed : (int16_t)(-speed);
-    p.paletteIndex = (uint8_t)((255UL * k) / numChasePixels);
+    p.paletteIndex = colorIndices[k % numColors];
   }
 }
 
 static void renderChase(CRGB *leds, uint16_t numLeds,
                          const TProgmemRGBPalette16 &palette, bool justStarted) {
   if (justStarted) {
-    startChasePixels(numLeds);
+    startChasePixels(numLeds, palette);
   }
 
   fadeToBlackBy(leds, numLeds, 32);
@@ -521,7 +536,7 @@ static void renderStripes(CRGB *leds, uint16_t numLeds,
 // at a time, within +/- GRADIENT_SPEED_VARIATION of its starting speed.
 #define GRADIENT_START_ANGLE 0      // degrees clockwise from "bottom to top"
 #define GRADIENT_ROTATION_SPEED 0   // degrees/second: + clockwise, - counter-clockwise, 0 = none
-#define GRADIENT_SPEED_VARIATION 30  // degrees/second the speed may wander either way; 0 = steady
+#define GRADIENT_SPEED_VARIATION 60  // degrees/second the speed may wander either way; 0 = steady
 
 #define GRADIENT_ANGLE_PER_DEGREE 11930465UL // 2^32 / 360
 // Angle added per frame at 1/16 degree/second: 2^32/360/16 per second.
@@ -852,7 +867,7 @@ static void renderGhost(CRGB *leds, uint16_t numLeds, const TProgmemRGBPalette16
 // "misbehaving" ones tracked below, which either flicker (brightness
 // jitters) or blink (briefly go dark) and then settle back.
 #define NUM_BULB_COLORS 5
-#define BULB_EVENT_CHANCE 20 // out of 256, per frame, when a slot is free
+#define BULB_EVENT_CHANCE 2 // out of 256, per frame, when a slot is free
 
 static CRGB bulbColor(uint16_t n) {
   // Stepping 3 through 5 colors (plus a shift per group of 5) means
