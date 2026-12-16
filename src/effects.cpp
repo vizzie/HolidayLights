@@ -858,7 +858,7 @@ static void renderChristmasLights(CRGB *leds, uint16_t numLeds, bool justStarted
 // flakes loses one at N times the per-flake chance. The per-flake rate is
 // picked each time the effect starts: a slow melt lets the piles grow tall,
 // a fast one keeps them low.
-#define SNOWFALL_FLAKES_PER_PIXEL 4
+#define SNOWFALL_FLAKES_PER_PIXEL 1
 #define SNOWFALL_MAX_PILE 80       // flakes per side (20 pixels)
 #define SNOWFALL_SPAWN_CHANCE 28   // out of 256, per frame per free slot, at full intensity
 #define SNOWFALL_TOP_CHANCE 32     // out of 256, per frame a flake lands on a top row, at full intensity
@@ -878,7 +878,7 @@ static void setSnowTopCount(uint8_t t, uint8_t count) {
 // Brightness of a pile pixel holding `quarters` of a full pixel (1-4). The
 // base level varies per LED so the pile has some texture.
 static CRGB snowPixel(uint16_t ledIndex, uint8_t quarters) {
-  uint8_t base = 110 + (uint8_t)(ledIndex * 167 + 71) % 90;
+  uint8_t base = 150 +(uint8_t)(ledIndex * 167 + 71) % 90;
   uint8_t level = (uint8_t)(((uint16_t)base * quarters) >> 2);
   return CRGB(level, level, level);
 }
